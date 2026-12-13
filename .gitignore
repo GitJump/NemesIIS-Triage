@@ -1,0 +1,21 @@
+# Scan output can contain server names, findings, command lines and IP addresses: keep it out of the repository.
+# Default output folder (-OutputPath): NemesIIS-Scan-yyyyMMdd-HHmm
+NemesIIS-Scan-2*/
+Reports/
+Output/
+Live/
+Full/
+*.csv
+*.json
+*.kql
+Report.html
+Missing-Servers.txt
+*.log
+*.tmp
+
+# Local editor and tool files
+.vscode/
+*.code-workspace
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
