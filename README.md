@@ -32,7 +32,7 @@ agreeing to this extended version. If you only need the original behaviour, use
 [Peter's repository](https://github.com/peterschmidtdk/NemesIIS-Scan).
 
 - Extended by **Thomas Friis Poulsen ([GitJump](https://github.com/GitJump))**.
-- Current version: **8.5.1**, based on upstream **3.4** (`Invoke-NemesIISScanExtended.ps1`).
+- Current version: **8.5.1** (`Invoke-NemesIISScanExtended.ps1`).
 - Requires Windows PowerShell **5.1**. Remote targets need WinRM (5985/5986) and local administrator rights.
 
 ## Screenshots
@@ -52,11 +52,11 @@ Follow-up queries for Microsoft Defender for Endpoint, each shown once with a co
 
 ![Defender for Endpoint queries](docs/report-queries.png)
 
-## Principle
+## How it works
 
-**Running the script without switches behaves like upstream 3.4** (same checks, files, columns, actions and `-RMM` exit
-codes), with a few corrections where 3.4 guesses (see [Differences from 3.4](#differences-from-34)). Everything new is
-opt-in via parameters. Full help:
+Without switches the script runs the same checks as Peter's original scanner and gives the same actions. Everything
+this edition adds is opt-in via parameters. For background on the three vulnerabilities (affected versions, fixes and
+workarounds), see [Peter's NemesIIS-Scan repository](https://github.com/peterschmidtdk/NemesIIS-Scan). Full help:
 
 ```powershell
 Get-Help .\Invoke-NemesIISScanExtended.ps1 -Full
@@ -65,7 +65,7 @@ Get-Help .\Invoke-NemesIISScanExtended.ps1 -Full
 ## Quick start
 
 ```powershell
-# Original behaviour
+# Default run
 .\Invoke-NemesIISScanExtended.ps1 -ComputerName web01,web02
 
 # Name patterns resolved in AD, fast scan, live report and a list of missing updates
@@ -82,7 +82,7 @@ Get-Help .\Invoke-NemesIISScanExtended.ps1 -Full
 | `-ComputerName` | Names and/or patterns (`*`, `?`) resolved in Active Directory (needs the ActiveDirectory module) |
 | `-DiscoverADServers` | All enabled Windows Server computer objects in AD (optionally below `-SearchBase`) |
 | `-Fast`, `-PreCheck`, `-SkipStale` | Shorter run time |
-| `-ThreatHunt` | Signs of compromise (upstream 3.4 hunt). Strong signals give `INVESTIGATE`; see "Hunt evidence" below |
+| `-ThreatHunt` | Signs of compromise. Strong signals give `INVESTIGATE`; see "Hunt evidence" below |
 | `-DeepHunt` | Every `-ThreatHunt` check plus a bounded deeper hunt (logs, web files in all virtual directories, coverage table) |
 | `-KeyRotationCheck` | Indication (not proof) of whether a static machine key was rotated after the fixes |
 | `-LiveReport` | HTML report that is refreshed while the scan runs |
@@ -111,7 +111,7 @@ When a server is `INVESTIGATE`, start here:
    "no process events (w3wp children not checked)". Enable process creation auditing with command line (Security 4688) or
    Sysmon, or check w3wp.exe child processes in your EDR.
 
-Two things the 3.4 hunt flags are leads, not `INVESTIGATE`, since 8.5.0: a native module under `%ProgramFiles%\IIS\` with a
+Two things that look suspicious are only leads, not `INVESTIGATE`: a native module under `%ProgramFiles%\IIS\` with a
 valid Microsoft signature (for example `AspNetCoreModuleV2` from the ASP.NET Core Hosting Bundle), and ASP.NET dynamic
 compilation (w3wp.exe running `csc.exe` from the .NET Framework folder with only a `Temporary ASP.NET Files\...\*.cmdline`
 response file). Any other compiler run stays a strong signal.
@@ -145,25 +145,6 @@ DeviceProcessEvents
 the IIS request at that time (IIS logs are in UTC) and the files w3wp.exe wrote in the web root (Q3).
 `"where.exe" dotnet.exe` started by w3wp.exe is normal for ASP.NET Core apps: the ASP.NET Core Module looks up dotnet.exe.
 Advanced hunting runs only the selected text: run a query with nothing selected.
-
-## Differences from 3.4
-
-A run without switches uses the 3.4 checks, fix tables, verdict functions and report files and columns. Where 3.4
-**guesses**, this edition reports the uncertainty instead:
-
-| Area | Upstream 3.4 | Extended default run | Effect on the action |
-|---|---|---|---|
-| OS build revision (UBR) cannot be read | Read as 0: CVE-2026-105519 and iis2bleed VULNERABLE | Both UNKNOWN, manual check "check the build with winver" | PATCH REQUIRED becomes CHECK MANUALLY |
-| `web.config` cannot be read | Skipped silently: FormsAuth / StaticMachineKey `NOT FOUND` | `UNKNOWN` and a manual check naming the files | None (risk markers only) |
-| `web.config` scan | Line by line, double quotes, site root only | Whole file, either quote style, every virtual directory | None (more Forms / static keys found) |
-| `MachineKeyFiles` | Can list a file twice | Each file once | None |
-| Log hunt (`-ThreatHunt`) | One locked log file stops the folder | Counted, the rest is scanned, manual check per folder | None |
-| `ScanTool` column, report layout | 3.4 | Extended name and version; full-width layout, status bar with "Not assessed" | None |
-
-With `-ThreatHunt` / `-DeepHunt` the two hunt verdicts above (Microsoft-signed IIS modules under `%ProgramFiles%\IIS\`,
-ASP.NET dynamic compilation) are leads instead of `INVESTIGATE`. Everything else the hunt adds (evidence, Defender for
-Endpoint queries, blind spots, log context) changes only the output. `-DeepHunt` runs every `-ThreatHunt` check as well, so
-it never checks less than 3.4.
 
 ## License
 

@@ -4,7 +4,7 @@
     NemesIIS (CVE-2026-142748), IIS access bypass (CVE-2026-105519) and iis2bleed (CVE-2026-145705).
 
     DEFAULT RUN (no switches) = upstream 3.4 (Peter Schmidt): same checks, same report files and columns, same actions and the same
-    -RMM exit codes, with a few deliberate corrections where 3.4 guessed (see README.md, "Differences from 3.4"): an unreadable
+    -RMM exit codes, with a few deliberate corrections where 3.4 guessed: an unreadable
     OS build revision (UBR) gives UNKNOWN / CHECK MANUALLY instead of VULNERABLE / PATCH REQUIRED, and web.config files are read
     whole, in all virtual directories, with either quote style, and an unreadable one gives UNKNOWN instead of NOT FOUND.
     Everything below is an OPT-IN switch.
