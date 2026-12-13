@@ -1,4 +1,4 @@
-# NemesIIS Scan Extended
+# NemesIIS Triage
 
 PowerShell scanner for Windows servers and three IIS flaws from December 2026: **CVE-2026-142748 (NemesIIS, .NET
 Framework / ASP.NET)**, **CVE-2026-105519 (IIS access bypass, Forms authentication)** and **CVE-2026-145705 (iis2bleed,
@@ -19,21 +19,30 @@ determine is reported as UNKNOWN / CHECK MANUALLY, never guessed.
 >   authorised to scan**, and test on 2-3 servers before a wide rollout.
 > - The output (HTML, CSV, JSON) contains server names, configuration, findings, command lines and IP addresses. Treat it as
 >   sensitive and do not publish it.
-> - This extended edition is maintained here. Report problems with it in this repository, not to the original author.
+> - NemesIIS Triage is maintained here. Report problems with it in this repository, not to Peter Schmidt.
 
 ## Credits and thanks
 
-This project is an **extended version of [Invoke-NemesIISScan](https://github.com/peterschmidtdk/NemesIIS-Scan) by
+NemesIIS Triage is based on **[Invoke-NemesIISScan](https://github.com/peterschmidtdk/NemesIIS-Scan) 3.4 by
 [Peter Schmidt](https://github.com/peterschmidtdk)** (MIT license). The checks, the fix logic, the report and the threat hunt
 all start from Peter's work, and all credit for the original scanner goes to him.
 
 **Thank you, Peter**, for writing and publishing the original scanner so quickly when these flaws were disclosed, and for
-agreeing to this extended version. If you only need the original behaviour, use
-[Peter's repository](https://github.com/peterschmidtdk/NemesIIS-Scan).
+agreeing to this project.
 
-- Extended by **Thomas Friis Poulsen ([GitJump](https://github.com/GitJump))**.
-- Current version: **8.5.1** (`Invoke-NemesIISScanExtended.ps1`).
+- Developed by **Thomas Friis Poulsen ([GitJump](https://github.com/GitJump))**.
+- Current version: **1.0.0** (`Invoke-NemesIISTriage.ps1`).
 - Requires Windows PowerShell **5.1**. Remote targets need WinRM (5985/5986) and local administrator rights.
+
+## Two tracks: NemesIIS Triage and Peter's Extended edition
+
+Peter Schmidt continues his own scanner in [his repository](https://github.com/peterschmidtdk/NemesIIS-Scan): the original
+Invoke-NemesIISScan 3.4 and an extended edition (NemesIIS Scan Extended 8.x), with more configuration checks, WinRM
+options and a GUI launcher. NemesIIS Triage focuses on triage: evidence for each strong signal, servers sorted by evidence
+strength, Defender for Endpoint queries per server and the blind spots of each hunt.
+
+The two tracks exchange ideas and fixes, and both are actively developed. **Look at both and choose the one that
+fits your needs.** The version numbers are independent: NemesIIS Triage 1.0.0 is not related to Extended 8.x.
 
 ## Screenshots
 
@@ -54,25 +63,25 @@ Follow-up queries for Microsoft Defender for Endpoint, each shown once with a co
 
 ## How it works
 
-Without switches the script runs the same checks as Peter's original scanner and gives the same actions. Everything
+Without switches the script runs the same checks as Peter's Invoke-NemesIISScan **3.4** and gives the same actions. Everything
 this edition adds is opt-in via parameters. For background on the three vulnerabilities (affected versions, fixes and
 workarounds), see [Peter's NemesIIS-Scan repository](https://github.com/peterschmidtdk/NemesIIS-Scan). Full help:
 
 ```powershell
-Get-Help .\Invoke-NemesIISScanExtended.ps1 -Full
+Get-Help .\Invoke-NemesIISTriage.ps1 -Full
 ```
 
 ## Quick start
 
 ```powershell
 # Default run
-.\Invoke-NemesIISScanExtended.ps1 -ComputerName web01,web02
+.\Invoke-NemesIISTriage.ps1 -ComputerName web01,web02
 
 # Name patterns resolved in AD, fast scan, live report and a list of missing updates
-.\Invoke-NemesIISScanExtended.ps1 -ComputerName 'web*' -Fast -PreCheck -LiveReport -ExportMissing -CsvDelimiter ';' -OpenReport
+.\Invoke-NemesIISTriage.ps1 -ComputerName 'web*' -Fast -PreCheck -LiveReport -ExportMissing -CsvDelimiter ';' -OpenReport
 
 # All Windows servers in AD, threat hunt with deep hunt, live report and a list of missing updates
-.\Invoke-NemesIISScanExtended.ps1 -DiscoverADServers -ThreatHunt -DeepHunt -LiveReport -ExportMissing
+.\Invoke-NemesIISTriage.ps1 -DiscoverADServers -ThreatHunt -DeepHunt -LiveReport -ExportMissing
 ```
 
 ## Main options

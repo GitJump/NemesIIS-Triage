@@ -1,6 +1,6 @@
 # Scan output can contain server names, findings, command lines and IP addresses: keep it out of the repository.
-# Default output folder (-OutputPath): NemesIIS-Scan-yyyyMMdd-HHmm
-NemesIIS-Scan-2*/
+# Default output folder (-OutputPath): NemesIIS-Triage-yyyyMMdd-HHmm
+NemesIIS-Triage-2*/
 Reports/
 Output/
 Live/

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    NemesIIS Scan Extended - exposure, patch & reboot check for three IIS flaws from December 2026:
+    NemesIIS Triage - exposure, patch & reboot check for three IIS flaws from December 2026:
     NemesIIS (CVE-2026-142748), IIS access bypass (CVE-2026-105519) and iis2bleed (CVE-2026-145705).
 
     DEFAULT RUN (no switches) = upstream 3.4 (Peter Schmidt): same checks, same report files and columns, same actions and the same
@@ -249,26 +249,31 @@
     PATCHED or NOT EXPOSED (including PATCHED - VERIFY BASELINE with -Conservative), 0 = all clear.
 
 .EXAMPLE
-    .\Invoke-NemesIISScanExtended.ps1
+    .\Invoke-NemesIISTriage.ps1
 .EXAMPLE
-    .\Invoke-NemesIISScanExtended.ps1 -DiscoverADServers -ThrottleLimit 32 -ThreatHunt
+    .\Invoke-NemesIISTriage.ps1 -DiscoverADServers -ThrottleLimit 32 -ThreatHunt
 .EXAMPLE
-    .\Invoke-NemesIISScanExtended.ps1 -ComputerName web01,web02 -Credential (Get-Credential) -OutputPath D:\Reports
+    .\Invoke-NemesIISTriage.ps1 -ComputerName web01,web02 -Credential (Get-Credential) -OutputPath D:\Reports
 .EXAMPLE
     # Same as upstream 3.4 plus the bounded v4-style hunt, live progress files and a report that refreshes during the scan
-    .\Invoke-NemesIISScanExtended.ps1 -DiscoverADServers -DeepHunt -LiveReport -OpenReport
+    .\Invoke-NemesIISTriage.ps1 -DiscoverADServers -DeepHunt -LiveReport -OpenReport
 .EXAMPLE
     # Never claim PATCHED on provisional thresholds; exit code for an RMM tool
-    .\Invoke-NemesIISScanExtended.ps1 -ComputerName web01,web02 -Conservative -RMM
+    .\Invoke-NemesIISTriage.ps1 -ComputerName web01,web02 -Conservative -RMM
 .EXAMPLE
     # Fast fleet scan: skip stale AD accounts, test connectivity first, lite scan of servers without IIS
-    .\Invoke-NemesIISScanExtended.ps1 -DiscoverADServers -SkipStale -PreCheck -Fast -ThrottleLimit 32
+    .\Invoke-NemesIISTriage.ps1 -DiscoverADServers -SkipStale -PreCheck -Fast -ThrottleLimit 32
 
 .NOTES
     Based on       : Invoke-NemesIISScan 3.4 by Peter Schmidt (MIT license) - https://github.com/peterschmidtdk/NemesIIS-Scan
-    Extended by    : Thomas Friis Poulsen (GitJump) - https://github.com/GitJump/NemesIIS-Scan-Extended
-    Version: 8.5.1 (2026-12-13)  - Extended edition: upstream 3.4 plus documented corrections and opt-in extensions
-    Changes: 8.5.1 - Log leads list up to 5 client addresses (ClientAddresses); -DeepHunt "Web file changes" is
+    Author         : Thomas Friis Poulsen (GitJump) - https://github.com/GitJump/NemesIIS-Triage
+    Version: 1.0.0 (2026-12-13)  - upstream 3.4 plus documented corrections and opt-in extensions
+    Related        : Peter Schmidt also develops an extended edition (NemesIIS Scan Extended 8.x) in his repository.
+                     The two tracks exchange ideas and fixes; version numbers are independent.
+    Changes: 1.0.0 - First release as NemesIIS Triage (renamed from the private "NemesIIS Scan Extended" line, whose
+                   history follows; its 7.2 is also the base of Peter Schmidt's Extended 8.x). Same function as 8.5.1.
+    History of the private line:
+             8.5.1 - Log leads list up to 5 client addresses (ClientAddresses); -DeepHunt "Web file changes" is
                    NOT APPLICABLE without IIS (no longer a gap); Missing-Servers.txt without BOM.
              8.5.0 - Hunt triage: Microsoft-signed modules under Program Files\IIS and ASP.NET
                    dynamic compilation by w3wp.exe are leads, MDE query when process events are missing, Defender for
@@ -288,7 +293,7 @@
              8.0.0 - Rebased on upstream 3.4 (Peter Schmidt): third CVE iis2bleed (CVE-2026-145705) with its own fix table, per-CVE
                    'fixed by' reporting, static machine key detection, rebuilt threat hunt. -DeepHunt also checks IIS native modules and
                    iis2bleed-style short-name requests. -ExportMissing/-FullExport cover all three CVEs.
-             7.2.1 - Renamed to NemesIIS Scan Extended; attribution to the original author added. No functional change.
+             7.2.1 - Renamed to NemesIIS Scan Extended (now NemesIIS Triage); attribution to the original author added. No functional change.
              7.2 - -ExportMissing: Missing-Updates.csv (one row per server and missing update) + Missing-Servers.txt.
              7.1 - -ComputerName accepts wildcard patterns such as '*-web*' (resolved against Active Directory).
              7.0 - Status bar fixed (bar widths were written with a decimal comma in Danish/European locales and ignored by the
@@ -327,7 +332,7 @@ param(
     [switch]$DiscoverADServers,
     [string]$SearchBase,
     [pscredential]$Credential,
-    [string]$OutputPath = (Join-Path (Get-Location) ('NemesIIS-Scan-{0:yyyyMMdd-HHmm}' -f (Get-Date))),
+    [string]$OutputPath = (Join-Path (Get-Location) ('NemesIIS-Triage-{0:yyyyMMdd-HHmm}' -f (Get-Date))),
     [ValidateRange(1, 64)][int]$ThrottleLimit = 16,
     [ValidateSet('IIS', 'Exposed', 'Unknown', 'All')][string]$ReportView = 'IIS',
     [switch]$ThreatHunt,
@@ -361,9 +366,9 @@ param(
 
 #region Reference data ------------------------------------------------------------------------------
 $Meta = [ordered]@{
-    Tool          = 'NemesIIS Scan Extended'
+    Tool          = 'NemesIIS Triage'
     Subtitle      = 'NemesIIS, IIS access bypass and iis2bleed: exposure, patch & reboot check'
-    ScriptVersion = '8.5.1'
+    ScriptVersion = '1.0.0'
     VersionDate   = '2026-12-13'
     Author        = 'Thomas Friis Poulsen (GitJump); based on Invoke-NemesIISScan by Peter Schmidt'
     CVE           = 'CVE-2026-142748'
@@ -1928,7 +1933,7 @@ function Get-HuntQueryLinks($r, [switch]$Inline) {
 function Format-HuntQueryFile($Library) {
     # Hunt-Queries.kql: the same queries as in the report, as plain text with comments.
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add('// NemesIIS-Scan-Extended: Microsoft Defender for Endpoint (Advanced hunting) queries for the follow-up of a threat hunt.')
+    $lines.Add('// NemesIIS Triage: Microsoft Defender for Endpoint (Advanced hunting) queries for the follow-up of a threat hunt.')
     $lines.Add('// Run one query at a time (select it, or paste it alone). Queries with "let server" need the server name on that line.')
     foreach ($q in $Library) {
         $lines.Add(''); $lines.Add("// ---- $($q.Id): $($q.Title)"); $lines.Add("// When: $($q.Use)"); $lines.Add("// Read: $($q.Notes)")
@@ -2066,7 +2071,7 @@ window.addEventListener('hashchange',openHash);[].forEach.call(document.querySel
 
     # ---- Scope notice for a single local scan ----
     if ($LocalOnly) {
-        [void]$sb.AppendFormat('<section class="notice"><b>Local server scan only.</b> This report covers <b>{0}</b>, the server the script ran on. To assess more servers, run it with a server list or AD discovery:<br><code>.\Invoke-NemesIISScanExtended.ps1 -ComputerName web01,web02</code> &nbsp;or&nbsp; <code>.\Invoke-NemesIISScanExtended.ps1 -DiscoverADServers [-SearchBase "OU=Servers,DC=contoso,DC=local"]</code></section>',
+        [void]$sb.AppendFormat('<section class="notice"><b>Local server scan only.</b> This report covers <b>{0}</b>, the server the script ran on. To assess more servers, run it with a server list or AD discovery:<br><code>.\Invoke-NemesIISTriage.ps1 -ComputerName web01,web02</code> &nbsp;or&nbsp; <code>.\Invoke-NemesIISTriage.ps1 -DiscoverADServers [-SearchBase "OU=Servers,DC=contoso,DC=local"]</code></section>',
             (ConvertTo-HtmlText $env:COMPUTERNAME))
     }
 
