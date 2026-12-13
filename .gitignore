@@ -12,10 +12,3 @@ Report.html
 Missing-Servers.txt
 *.log
 *.tmp
-
-# Local editor and tool files
-.vscode/
-*.code-workspace
-CLAUDE.md
-CLAUDE.local.md
-AGENTS.md
