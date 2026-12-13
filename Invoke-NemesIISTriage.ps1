@@ -47,6 +47,8 @@
                         follow-up queries (also Hunt-Queries.kql) and each server links to the ones that fit (HuntQueries);
                         HuntGaps names what could
                         not be checked (for example no process events); ASP.NET event 1309 gives a manual check.
+      -HuntIgnoreClient a,b   With a hunt: log hits from these client addresses (c-ip), for example your own
+                        vulnerability scanner, are counted apart (HuntLogIgnored) and are not leads.
       -DeepHunt         Everything -ThreatHunt checks (same Defender filter, same 20000 process events, a wider w3wp.exe child
                         tool list: + schtasks, wmic) plus a bounded v4-style hunt: block-wise fast log scan, SHA256 of recent
                         web files in ALL virtual directories, other Defender detections as leads, time correlation, coverage
@@ -143,8 +145,8 @@
     time span of the hits, the number of distinct client addresses (up to 5 listed, to compare with an internal
     vulnerability scanner) and, on a server without IIS, that only HTTP.sys answered; per file in Details.json
     (HuntLogHits: FirstHit, LastHit, TimeBase, Clients, ClientAddresses). Raw requests are not exported.
-    Blind spots: Summary.csv column HuntGaps and the report name what could not be checked (no process creation events,
-    Defender or IIS modules not readable, unreadable logs, incomplete deep-hunt coverage). An empty HuntGaps is not proof
+    Blind spots: Summary.csv column HuntGaps and the report name what could not be checked (no process creation events on a
+    server with IIS, Defender or IIS modules not readable, unreadable logs, incomplete deep-hunt coverage). An empty HuntGaps is not proof
     of a clean server.
     Evidence: Evidence.csv lists every strong signal (max 200 per server; a MORE row says when more exist) with where to
     look on the server (event log, event id, RecordId and process ids; Defender DetectionID / ThreatID; the
@@ -156,6 +158,12 @@
     each server): the key is ComputerName + EvidenceId. For IIS modules, Time is the file's last-modified time.
 .PARAMETER HuntPattern
     Optional extra regex for the IIS/HTTPERR log search, for IoCs you have from your own sources.
+.PARAMETER HuntIgnoreClient
+    One or more IPv4/IPv6 addresses, for example of your own vulnerability scanner. With -ThreatHunt or -DeepHunt, IIS and
+    HTTPERR log hits whose client address (c-ip) is one of them are not leads: they are counted in HuntLogIgnored (Details.json
+    and a Summary.csv column) and named in a manual check. Exact addresses only (no ranges). A log file without a c-ip field
+    cannot be filtered: its hits are kept and a manual check says so. Risk: traffic from a listed address is not reviewed, so
+    list only addresses you control, and keep the scanner itself under watch.
 .PARAMETER HttpSysMinUBR
     Optional override: hashtable of OS build -> minimum UBR for the iis2bleed fix, for builds where
     the script's table has no fixed build, for example @{ 19045 = 7900 }.
@@ -258,6 +266,9 @@
     # Same as upstream 3.4 plus the bounded v4-style hunt, live progress files and a report that refreshes during the scan
     .\Invoke-NemesIISTriage.ps1 -DiscoverADServers -DeepHunt -LiveReport -OpenReport
 .EXAMPLE
+    # Hunt without the noise from your own vulnerability scanner (its log hits are counted, not shown as leads)
+    .\Invoke-NemesIISTriage.ps1 -DiscoverADServers -ThreatHunt -DeepHunt -HuntIgnoreClient 192.0.2.10
+.EXAMPLE
     # Never claim PATCHED on provisional thresholds; exit code for an RMM tool
     .\Invoke-NemesIISTriage.ps1 -ComputerName web01,web02 -Conservative -RMM
 .EXAMPLE
@@ -267,10 +278,15 @@
 .NOTES
     Based on       : Invoke-NemesIISScan 3.4 by Peter Schmidt (MIT license) - https://github.com/peterschmidtdk/NemesIIS-Scan
     Author         : Thomas Friis Poulsen (GitJump) - https://github.com/GitJump/NemesIIS-Triage
-    Version: 1.0.0 (2026-12-13)  - upstream 3.4 plus documented corrections and opt-in extensions
+    Version: 1.1.1 (2026-12-13)  - upstream 3.4 plus documented corrections and opt-in extensions
     Related        : Peter Schmidt also develops an extended edition (NemesIIS Scan Extended 8.x) in his repository.
                      The two tracks exchange ideas and fixes; version numbers are independent.
-    Changes: 1.0.0 - First release as NemesIIS Triage (renamed from the private "NemesIIS Scan Extended" line, whose
+    Changes: 1.1.1 - Hunt-Queries.kql names the script version in its first line.
+             1.1.0 - New opt-in -HuntIgnoreClient: log hits from listed client addresses (for example your own vulnerability
+                   scanner) are counted apart (HuntLogIgnored) and are not leads.
+             1.0.1 - Hunt on a server without IIS: missing process events are no longer a blind spot (no HuntGaps entry,
+                   no Defender query, no Q2 link, -DeepHunt not INCOMPLETE for that reason); there is no w3wp.exe to check.
+             1.0.0 - First release as NemesIIS Triage (renamed from the private "NemesIIS Scan Extended" line, whose
                    history follows; its 7.2 is also the base of Peter Schmidt's Extended 8.x). Same function as 8.5.1.
     History of the private line:
              8.5.1 - Log leads list up to 5 client addresses (ClientAddresses); -DeepHunt "Web file changes" is
@@ -338,6 +354,8 @@ param(
     [switch]$ThreatHunt,
     [ValidateRange(1, 90)][int]$HuntDays = 14,
     [string]$HuntPattern = '',
+    [ValidateScript({ $ip = $null; if (($_ -match '^\d{1,3}(\.\d{1,3}){3}$' -or $_ -match ':') -and [System.Net.IPAddress]::TryParse($_, [ref]$ip)) { $true } else { throw "'$_' is not an IPv4 or IPv6 address" } })]
+    [string[]]$HuntIgnoreClient = @(),
     [hashtable]$HttpSysMinUBR = @{},
     [switch]$DeepHunt,
     [ValidateRange(10, 10000)][int]$MaxLogFiles = 500,
@@ -368,7 +386,7 @@ param(
 $Meta = [ordered]@{
     Tool          = 'NemesIIS Triage'
     Subtitle      = 'NemesIIS, IIS access bypass and iis2bleed: exposure, patch & reboot check'
-    ScriptVersion = '1.0.0'
+    ScriptVersion = '1.1.1'
     VersionDate   = '2026-12-13'
     Author        = 'Thomas Friis Poulsen (GitJump); based on Invoke-NemesIISScan by Peter Schmidt'
     CVE           = 'CVE-2026-142748'
@@ -477,7 +495,8 @@ $ActionHelp = [ordered]@{
 #region Remote scan (runs on each target) -----------------------------------------------------------
 $Scan = {
     param([string]$MatrixJson, [string]$HttpSysJson, [bool]$Hunt, [int]$HuntDays, [string]$HuntPattern, [string]$PatchDateText, [string]$OobJson, [string]$HttpJson,
-          [bool]$Deep = $false, [int]$MaxLogFiles = 500, [int]$MaxLogMB = 100, [int]$MaxWebFiles = 1000, [int]$MaxEvents = 2000, [bool]$Fast = $false, [bool]$KeyCheck = $false)
+          [bool]$Deep = $false, [int]$MaxLogFiles = 500, [int]$MaxLogMB = 100, [int]$MaxWebFiles = 1000, [int]$MaxEvents = 2000, [bool]$Fast = $false, [bool]$KeyCheck = $false,
+          [string]$IgnoreClients = '')
 
     $ErrorActionPreference = 'Stop'
     $swScan = [Diagnostics.Stopwatch]::StartNew()
@@ -1266,6 +1285,12 @@ $Scan = {
             [pscustomobject]@{ FirstHit = $first; LastHit = $last; Clients = $(if ($iIp -ge 0) { $ips.Count } else { $null }); ClientAddresses = @($ips.Keys | Sort-Object | Select-Object -First 5) }
         }
         $logIps = @{}; $logIpsKnown = $true; $logUnreadable = 0
+        # -HuntIgnoreClient (1.1.0): log hits whose client address (c-ip) is listed, for example an internal vulnerability scanner,
+        # are counted apart and are not leads. Without a c-ip field in a log file the hits are kept (and counted in NoField).
+        $ignoreIp = @{}; foreach ($a in @("$IgnoreClients" -split ',' | Where-Object { $_ })) { $ignoreIp[$a.Trim()] = $true }
+        $logIgnored = @{ Lines = 0; NoField = 0 }
+        $getIpIndex = { param([string]$FieldsLine) if (-not $FieldsLine) { return -1 }; [array]::IndexOf(@(($FieldsLine -replace '^#Fields:\s*', '').Trim() -split '\s+'), 'c-ip') }
+        $isIgnoredLine = { param([string]$Line, [int]$Index) $q = $Line.Trim() -split '\s+'; $q.Count -gt $Index -and $ignoreIp.ContainsKey($q[$Index]) }
 
         if (-not $Deep) {
             # Locked or unreadable files are counted and no longer abort the whole folder (3.3/3.4 stopped at the first error).
@@ -1281,6 +1306,14 @@ $Scan = {
                                 $fields = @(Select-String -LiteralPath $lf.FullName -Pattern '^#Fields: ' -List -ErrorAction SilentlyContinue)
                                 $fieldsLine = if ($fields.Count) { $fields[0].Line } else { '' }
                                 $timeBase = if ($lf.FullName -match '\\HTTPERR\\') { 'local' } else { 'UTC' }
+                                if ($ignoreIp.Count) {
+                                    $iIgn = & $getIpIndex $fieldsLine
+                                    if ($iIgn -lt 0) { $logIgnored.NoField++ }
+                                    else {
+                                        $k1 = @($m1 | Where-Object { -not (& $isIgnoredLine $_.Line $iIgn) }); $k2 = @($m2 | Where-Object { -not (& $isIgnoredLine $_.Line $iIgn) })
+                                        $logIgnored.Lines += ($m1.Count - $k1.Count) + ($m2.Count - $k2.Count); $m1 = $k1; $m2 = $k2
+                                    }
+                                }
                                 foreach ($pair in @(@{ M = $m1; C = 'short name ~1 with 404/206 (iis2bleed-style)' }, @{ M = $m2; C = 'custom -HuntPattern' })) {
                                     if (-not @($pair.M).Count) { continue }
                                     $ctx = & $getLogContext @($pair.M | ForEach-Object Line) $fieldsLine $logIps
@@ -1366,8 +1399,11 @@ $Scan = {
                         $fields = @(Select-String -LiteralPath $lf.FullName -Pattern '^#Fields: ' -List -ErrorAction SilentlyContinue)
                         $fieldsLine = if ($fields.Count) { $fields[0].Line } else { '' }
                         $fileIps = @{}; $fFirst = ''; $fLast = ''; $fState = @{ ClientsKnown = $true }
+                        $iIgn = if ($ignoreIp.Count) { & $getIpIndex $fieldsLine } else { -1 }
+                        if ($ignoreIp.Count -and $iIgn -lt 0) { $logIgnored.NoField++ }
                         $onHit = {
                             param($hitLine, $hitNo)
+                            if ($iIgn -ge 0 -and (& $isIgnoredLine $hitLine $iIgn)) { $logIgnored.Lines++; return }
                             $cnt++; if (-not $first) { $first = $hitNo }
                             $c1 = & $getLogContext @($hitLine) $fieldsLine $fileIps
                             if ($null -eq $c1.Clients) { $fState.ClientsKnown = $false }
@@ -1513,7 +1549,10 @@ $Scan = {
         if ($huntModules.Count)      { $manual.Add("THREAT HUNT: IIS native module(s) loaded from outside the IIS folder: $(@($huntModules | ForEach-Object Name) -join ', '). Verify each is legitimate.") }
         if ($nHigh)                  { $manual.Add("THREAT HUNT: $nHigh high-confidence deep-hunt finding(s) (see Findings.csv). Investigate; keep evidence.") }
         if ($huntW3wpCompile.Count)  { $manual.Add("Threat hunt: w3wp.exe ran the .NET C#/VB compiler $($huntW3wpCompile.Count) time(s) for ASP.NET dynamic compilation (Temporary ASP.NET Files). Lead only: normal after a deployment or an app pool restart.") }
-        if (-not $sawProcLog) {
+        # 1.0.1: process events only matter for w3wp.exe child processes; without IIS there is no w3wp.exe, so missing
+        # process events are not a blind spot (no gap, no Defender query, not INCOMPLETE). IIS status UNKNOWN keeps the check.
+        $procRelevant = $iisInstalled -ne 'NO'
+        if ($procRelevant -and -not $sawProcLog) {
             $mdeName = "$env:COMPUTERNAME".ToLowerInvariant()
             $manual.Add("Threat hunt: no process creation events (Security 4688 or Sysmon), so w3wp.exe child processes were not checked. Check them in Microsoft Defender for Endpoint (Advanced hunting): DeviceProcessEvents | where Timestamp > ago(30d) and (DeviceName =~ `"$mdeName`" or DeviceName startswith `"$mdeName.`") and InitiatingProcessFileName =~ `"w3wp.exe`" and FileName !in~ (`"csc.exe`", `"vbc.exe`", `"cvtres.exe`", `"conhost.exe`") | summarize Count = count(), First = min(Timestamp), Last = max(Timestamp), Commands = make_set(ProcessCommandLine, 10) by FileName")
         }
@@ -1532,13 +1571,15 @@ $Scan = {
             if ($iisInstalled -ne 'YES') { $ctxParts += 'no IIS on this server: HTTP.sys only (for example WinRM)' }
             $manual.Add("Threat hunt: $(($logHits | Measure-Object Matches -Sum).Sum) suspicious log line(s) in $($logHits.Count) file(s). Review; scanners cause similar entries. Context: $($ctxParts -join '; '). Files and line numbers: HuntLogHits in Details.json.")
         }
+        if ($logIgnored.Lines)       { $manual.Add("Threat hunt: $($logIgnored.Lines) suspicious log line(s) from ignored client address(es) (-HuntIgnoreClient) were not counted as leads.") }
+        if ($logIgnored.NoField)     { $manual.Add("Threat hunt: -HuntIgnoreClient could not be applied to $($logIgnored.NoField) log file(s) without a c-ip field; their hits are counted.") }
         if ($webFiles.Count)         { $manual.Add("Threat hunt: $($webFiles.Count) web file(s) created/changed in the last $HuntDays days. Confirm they are legitimate deployments (webshell check).") }
         if ($evt1309 -gt 0)          { $manual.Add("Threat hunt: $evt1309 ASP.NET event(s) 1309 since $($since.ToString('yyyy-MM-dd')). Context only (normal application errors cause them too); check the Application log, source ASP.NET, for view state or deserialization errors.") }
 
         # Blind spots of this hunt (8.5.0): what could not be checked, shown in the overview (HuntGaps).
         $gaps = New-Object System.Collections.Generic.List[string]
-        if (-not $sawProcLog) { $gaps.Add('no process events (w3wp children not checked)') }
-        elseif (@($procCov | Where-Object State -eq 'LIMITED').Count) { $gaps.Add('process events limited to the newest 20000') }
+        if ($procRelevant -and -not $sawProcLog) { $gaps.Add('no process events (w3wp children not checked)') }
+        elseif ($procRelevant -and @($procCov | Where-Object State -eq 'LIMITED').Count) { $gaps.Add('process events limited to the newest 20000') }
         $noCmd = @($huntW3wpChildren | Where-Object { -not "$($_.CommandLine)" }).Count
         if ($noCmd) { $gaps.Add("command line not logged for $noCmd w3wp child process(es)") }
         if ($defErr) { $gaps.Add('Defender not readable') }
@@ -1549,7 +1590,7 @@ $Scan = {
         $huntSince = $since; $huntLogHits = $logHits.ToArray(); $huntWebFiles = $webFiles.ToArray(); $hunt1309 = $evt1309; $huntNotes = $hn.ToArray()
 
         $covBad = @($dCoverage | Where-Object { $_.State -in 'INCOMPLETE', 'UNAVAILABLE', 'LIMITED' -and $_.Area -notmatch 'process creation' }).Count
-        if ($Deep -and -not $procOk) { $covBad++ }
+        if ($Deep -and $procRelevant -and -not $procOk) { $covBad++ }
         $huntStatus = if ($huntStrong) { 'INVESTIGATE' }
                       elseif ($logHits.Count -or $webFiles.Count -or $nLead) { 'TRIAGE LEADS' }
                       elseif (-not $Deep) { 'NO STRONG SIGNALS' }
@@ -1625,6 +1666,7 @@ $Scan = {
         HuntEnabled      = $Hunt
         HuntSince        = $huntSince
         HuntLogHits      = $huntLogHits
+        HuntLogIgnored   = $logIgnored.Lines
         HuntWebFiles     = $huntWebFiles
         HuntEvent1309    = $hunt1309
         ScanSeconds      = [math]::Round($swScan.Elapsed.TotalSeconds, 1)
@@ -1654,7 +1696,7 @@ function New-ErrorResult {
         OobKB = ''; OobMinBuild = ''; OobStatus = 'UNKNOWN'; OobDetail = ''; OobEvidence = @(); OobInstalledAt = $null; OobTimeSource = ''; FormsAuth = 'UNKNOWN'; FormsAuthSites = ''
         HttpKB = ''; HttpMinBuild = ''; HttpEvidence = @(); NetFixedBy = ''; OobFixedBy = ''; HttpFixedBy = ''; StaticMachineKey = 'UNKNOWN'; MachineKeyFiles = ''; KeyRotation = ''; KeyRotationRef = ''; KeyRotationMarker = ''; MachineKeyModified = ''
         HuntDefender = @(); HuntW3wpChildren = @(); HuntW3wpCompile = @(); HuntModules = @(); HuntModulesKnown = @(); HuntStrong = 0; HuntNotes = @()
-        Sites = @(); AppPools = @(); HuntEnabled = $false; HuntSince = $null; HuntLogHits = @(); HuntWebFiles = @(); HuntEvent1309 = $null
+        Sites = @(); AppPools = @(); HuntEnabled = $false; HuntSince = $null; HuntLogHits = @(); HuntLogIgnored = 0; HuntWebFiles = @(); HuntEvent1309 = $null
         ScanSeconds = $null; FastLite = $false; HuntDeep = $false; HuntStatus = 'NOT RUN'; HuntGaps = ''; HuntFindings = @(); HuntCoverage = @()
         ManualChecks = @("Not assessed: $Message. Check DNS, WinRM (5985/5986), firewall and credentials, or run the script locally on the server.")
         Notes = @(); ScanError = $Message
@@ -1930,10 +1972,11 @@ function Get-HuntQueryLinks($r, [switch]$Inline) {
     '<span class="sub kql">Defender KQL: ' + $links + '</span>'
 }
 
-function Format-HuntQueryFile($Library) {
+function Format-HuntQueryFile($Library, [string]$Version = '') {
     # Hunt-Queries.kql: the same queries as in the report, as plain text with comments.
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add('// NemesIIS Triage: Microsoft Defender for Endpoint (Advanced hunting) queries for the follow-up of a threat hunt.')
+    # 1.1.1: the header names the version, so a saved file can be traced to the script that wrote it.
+    $lines.Add('// NemesIIS Triage' + $(if ($Version) { ' v' + $Version } else { '' }) + ': Microsoft Defender for Endpoint (Advanced hunting) queries for the follow-up of a threat hunt.')
     $lines.Add('// Run one query at a time (select it, or paste it alone). Queries with "let server" need the server name on that line.')
     foreach ($q in $Library) {
         $lines.Add(''); $lines.Add("// ---- $($q.Id): $($q.Title)"); $lines.Add("// When: $($q.Use)"); $lines.Add("// Read: $($q.Notes)")
@@ -2472,8 +2515,11 @@ $httpTable = @{}; foreach ($k in $HttpSysMinUBR.Keys) { $httpTable["$k"] = $Http
 $effectivePattern = if ($DeepHunt -and -not $PSBoundParameters.ContainsKey('HuntPattern')) { '%E2%80%A8|%E2%80%A9|WEB~[0-9]+\.CON|%252e%252e|%255c' } else { $HuntPattern }
 try { $null = New-Object System.Text.RegularExpressions.Regex($effectivePattern) } catch { throw "Invalid -HuntPattern regex: $($_.Exception.Message)" }
 $huntOn = $ThreatHunt.IsPresent -or $DeepHunt.IsPresent
+# -HuntIgnoreClient: normalised addresses as one comma-separated string for the remote scan block.
+$ignoreText = (@($HuntIgnoreClient | Where-Object { $_ } | ForEach-Object { ([System.Net.IPAddress]::Parse($_.Trim())).ToString() } | Sort-Object -Unique)) -join ','
+if ($ignoreText -and -not $huntOn) { Write-Warning '-HuntIgnoreClient has no effect without -ThreatHunt or -DeepHunt.' }
 $scanArgs = @(($Matrix | ConvertTo-Json -Compress), ($httpTable | ConvertTo-Json -Compress), $huntOn, $HuntDays, $effectivePattern, $PatchDate.ToString('yyyy-MM-dd'), ($OobMatrix | ConvertTo-Json -Compress), ($HttpMatrix | ConvertTo-Json -Compress),
-    $DeepHunt.IsPresent, $MaxLogFiles, $MaxLogMB, $MaxWebFiles, $MaxEvents, $Fast.IsPresent, $KeyRotationCheck.IsPresent)
+    $DeepHunt.IsPresent, $MaxLogFiles, $MaxLogMB, $MaxWebFiles, $MaxEvents, $Fast.IsPresent, $KeyRotationCheck.IsPresent, $ignoreText)
 
 $results = New-Object System.Collections.Generic.List[object]
 
@@ -2747,6 +2793,7 @@ if ($DeepHunt) {
 if ($ThreatHunt -or $DeepHunt) {
     # Why a server is INVESTIGATE and how strong the evidence is (sort key: types, then count); details in Evidence.csv.
     $summaryProps += 'HuntEvidenceTypes', 'HuntEvidenceCount', @{ n = 'HuntEvidence'; e = { $_.HuntEvidenceSummary } }, 'HuntGaps', 'HuntQueries'
+    if ($HuntIgnoreClient) { $summaryProps += 'HuntLogIgnored' }
 }
 $sorted | Select-Object $summaryProps | Export-Csv (Join-Path $OutputPath 'Summary.csv') -NoTypeInformation -Encoding UTF8 -Delimiter $CsvDelimiter
 
@@ -2761,7 +2808,7 @@ if ($ThreatHunt -or $DeepHunt) {
     else { ('"' + ($evCols -join ('"' + $CsvDelimiter + '"')) + '"') | Set-Content (Join-Path $OutputPath 'Evidence.csv') -Encoding UTF8 }
     $evServers = @($sorted | Where-Object { [int]$_.HuntEvidenceCount -gt 0 }).Count
     # Follow-up queries for Defender for Endpoint, the same as in the report (servers refer to them in HuntQueries).
-    Format-HuntQueryFile @(Get-HuntQueryLibrary) | Set-Content (Join-Path $OutputPath 'Hunt-Queries.kql') -Encoding UTF8
+    Format-HuntQueryFile @(Get-HuntQueryLibrary) $Meta.ScriptVersion | Set-Content (Join-Path $OutputPath 'Hunt-Queries.kql') -Encoding UTF8
     $kqlServers = @($sorted | Where-Object { "$($_.HuntQueries)" }).Count
     if ($kqlServers) { Write-Host ("Follow-up: {0} server(s) refer to Defender for Endpoint queries -> Hunt-Queries.kql and the report (HuntQueries)" -f $kqlServers) -ForegroundColor Yellow }
     if ($evServers) { Write-Host ("Hunt evidence: {0} strong signal(s) on {1} server(s), strongest first -> Evidence.csv (where to look per signal)" -f @($allEv | Where-Object { $_.Signal -ne 'LIMIT' }).Count, $evServers) -ForegroundColor Red }

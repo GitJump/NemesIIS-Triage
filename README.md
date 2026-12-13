@@ -31,7 +31,7 @@ all start from Peter's work, and all credit for the original scanner goes to him
 agreeing to this project.
 
 - Developed by **Thomas Friis Poulsen ([GitJump](https://github.com/GitJump))**.
-- Current version: **1.0.0** (`Invoke-NemesIISTriage.ps1`).
+- Current version: **1.1.1** (`Invoke-NemesIISTriage.ps1`).
 - Requires Windows PowerShell **5.1**. Remote targets need WinRM (5985/5986) and local administrator rights.
 
 ## Two tracks: NemesIIS Triage and Peter's Extended edition
@@ -93,6 +93,7 @@ Get-Help .\Invoke-NemesIISTriage.ps1 -Full
 | `-Fast`, `-PreCheck`, `-SkipStale` | Shorter run time |
 | `-ThreatHunt` | Signs of compromise. Strong signals give `INVESTIGATE`; see "Hunt evidence" below |
 | `-DeepHunt` | Every `-ThreatHunt` check plus a bounded deeper hunt (logs, web files in all virtual directories, coverage table) |
+| `-HuntIgnoreClient` | With a hunt: log hits from these client addresses (for example your own vulnerability scanner) are counted, not shown as leads |
 | `-KeyRotationCheck` | Indication (not proof) of whether a static machine key was rotated after the fixes |
 | `-LiveReport` | HTML report that is refreshed while the scan runs |
 | `-FullExport` | `Full-Results.csv` and `Full\*.csv` with all details |
@@ -115,7 +116,8 @@ When a server is `INVESTIGATE`, start here:
 3. Leads (log patterns, changed web files, ASP.NET event 1309, known Microsoft IIS modules) are in the manual checks and the
    report and, with `-DeepHunt`, in `Findings.csv`. A log lead names the time span of the hits, the number of client
    addresses and up to five of them (`ClientAddresses` in Details.json), so traffic from an internal vulnerability scanner
-   is easy to recognise: compare the addresses with your scanner's.
+   is easy to recognise: compare the addresses with your scanner's. Once confirmed, run with `-HuntIgnoreClient <address>`:
+   its hits are then counted (`HuntLogIgnored`) instead of shown as leads.
 4. **Blind spots:** `HuntGaps` (Summary.csv and the report) names what could not be checked on a server, for example
    "no process events (w3wp children not checked)". Enable process creation auditing with command line (Security 4688) or
    Sysmon, or check w3wp.exe child processes in your EDR.
