@@ -5,6 +5,11 @@ Framework / ASP.NET)**, **CVE-2026-105519 (IIS access bypass, Forms authenticati
 HTTP.sys)**. It reports exposure, patch status, pending restarts and, optionally, signs of compromise. What it cannot
 determine is reported as UNKNOWN / CHECK MANUALLY, never guessed.
 
+> [!NOTE]
+> **Successor: [IceTriage NemesIIS](https://github.com/GitJump/IceTriage/tree/main/NemesIIS).** It covers the same three
+> flaws with fix tables checked against Microsoft (MSRC) and adds an optional hunt for the EtherSnake backdoor. NemesIIS
+> Triage 1.1.1 stays available here as it is.
+
 > [!WARNING]
 > **Disclaimer: read this before you use the script.**
 >
